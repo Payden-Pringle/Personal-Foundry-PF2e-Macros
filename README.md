@@ -26,6 +26,8 @@ For a ready-made example, import one of the `.json` files in [macros](macros/) i
 
 See the [studio guide](meta-macros/README.md) for installation, use, the optional Toolbelt integration, and maintenance. The [example guide](macros/README.md) describes each included macro.
 
+For scene management, [Rotate Scene](macros/rotate-scene.md) is a system-independent GM macro for Foundry v14. Import [rotate-scene.json](macros/rotate-scene.json) to create an inactive rotated scene copy with an interactive preview.
+
 ## Requirements and limitations
 
 - Designed for Foundry VTT 14 and PF2e; behavior, compendium contents, and permissions can vary between versions and worlds. A user needs permission to run Script macros and, where applicable, modify actors, tokens, and effects.
@@ -43,6 +45,7 @@ node scripts/build-artifacts.cjs --check
 node tests/card-macro-studio.test.cjs
 node tests/watchers.test.cjs
 node tests/artifacts.test.cjs
+node tests/rotate-scene.test.cjs
 ```
 
 After modifying the studio or its example recipes, run `node scripts/build-artifacts.cjs` and commit the resulting `.js` and `.json` artifacts together. These tests use Foundry/PF2e test doubles; they do not replace testing in your own world.
