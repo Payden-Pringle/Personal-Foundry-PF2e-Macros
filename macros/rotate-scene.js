@@ -34,6 +34,8 @@
     if (scene.shiftX || scene.shiftY) fail("Scenes with a shifted scene rectangle are not yet supported.");
     const src = scene.toObject();
     const imageKeys = ['background', 'foreground', 'fog'];
+    const replaceArt = form.replaceArt === true || form.replaceArt === 'true' || form.replaceArt === 'on' || form.replaceArt === 1;
+    const hasReplacement = replaceArt && (src.levels || []).some(level => ['background','foreground'].some(key => String(form[`art_${level._id}_${key}`] || '').trim()));
     const oldHistory = src.flags?.world?.sceneRotationMacro;
     // Copies made before history was introduced cannot be safely traced by name alone.
     if (!oldHistory && /\(-?(?:90|180|270)° (?:clockwise|counterclockwise)\)$/.test(scene.name)) {
@@ -41,7 +43,7 @@
     }
     let history, warning = null, rootScene = null;
     if (oldHistory) {
-      if (oldHistory.version !== 1 || !oldHistory.rootSceneId || ![0,90,180,270].includes(oldHistory.degrees) || !oldHistory.assets || typeof oldHistory.assets !== 'object') fail("This scene has invalid rotation history.");
+      if (![1,2].includes(oldHistory.version) || !oldHistory.rootSceneId || ![0,90,180,270].includes(oldHistory.degrees) || !oldHistory.assets || typeof oldHistory.assets !== 'object') fail("This scene has invalid rotation history.");
       rootScene = game.scenes.get(oldHistory.rootSceneId);
       if (!rootScene) fail("The original scene recorded for this copy no longer exists. Restore it before rotating this scene again.");
       const rootLevels = new Map((rootScene.toObject().levels || []).map(l => [l._id,l]));
@@ -53,14 +55,19 @@
           const entry = saved[key];
           if (!entry || (entry.original !== null && typeof entry.original !== 'string') || (entry.output !== null && typeof entry.output !== 'string')) fail("This scene has incomplete image history.");
           if ((level[key]?.src || null) !== entry.output) fail(`The ${key} image on level '${level.name}' changed after rotation. Start from the original scene or make a fresh scene for the replacement image.`);
-          if ((root[key]?.src || null) !== entry.original) fail(`The original ${key} image on level '${level.name}' has changed. Start a new rotation from the original scene.`);
+          const replacing = replaceArt && key !== 'fog' && String(form[`art_${level._id}_${key}`] || '').trim();
+          if (!replacing && !entry.replacement && (root[key]?.src || null) !== entry.original) fail(`The original ${key} image on level '${level.name}' has changed. Start a new rotation from the original scene.`);
+          if (entry.originalHash != null && !/^[a-f0-9]{64}$/.test(entry.originalHash)) fail("This scene has invalid image fingerprint data.");
+          if (entry.baseAngle != null && ![0,90,180,270].includes(entry.baseAngle)) fail("This scene has invalid image orientation data.");
         }
       }
       history = foundry.utils.deepClone(oldHistory);
       const total = (history.degrees + clockwiseAngle) % 360;
-      const message = form.images === 'upload'
-        ? (total === 0 ? 'The result returns to the original orientation and will use the original image paths directly.' : 'The macro will use the original scene’s images to create the new orientation, avoiding another compression of this copy.')
-        : 'Image paths will be removed from the new copy, as selected; the original-image history will be retained.';
+      const message = hasReplacement
+        ? 'Replacement art will use the chosen orientation; other images follow the selected image option.'
+        : form.images === 'upload'
+        ? 'Images use their tracked original sources and orientations, avoiding another compression of this copy.'
+        : 'Image paths without replacement art will be removed from the new copy; their original-image history will be retained.';
       warning = `<p><strong>${escapeHTML(scene.name)}</strong> is already rotated relative to <strong>${escapeHTML(rootScene.name)}</strong>.</p><p>Previous rotation: ${history.degrees}° clockwise. This rotation: ${requestedLabel}. <strong>Total: ${total}° clockwise.</strong></p><p>${message}</p>`;
     } else {
       history = {version:1, rootSceneId:scene.id, degrees:0, assets:{}};
@@ -73,6 +80,34 @@
       }
     }
     const imageAngle = (history.degrees + clockwiseAngle) % 360;
+    const imagePlan = {};
+    let unverifiedHistory = false;
+    for (const level of src.levels || []) {
+      imagePlan[level._id] = {};
+      for (const key of imageKeys) {
+        let entry = history.assets[level._id][key];
+        const replacement = replaceArt && key !== 'fog' ? String(form[`art_${level._id}_${key}`] || '').trim() : '';
+        if (replacement) {
+          const mode = form[`art_${level._id}_${key}_orientation`] || 'rotate';
+          if (!['rotate','ready'].includes(mode)) fail(`Invalid replacement image orientation for '${level.name}'.`);
+          entry = history.assets[level._id][key] = {
+            original: replacement, output: null, originalHash: null,
+            baseAngle: mode === 'ready' ? imageAngle : history.degrees,
+            replacement: true
+          };
+        }
+        const useImage = Boolean(replacement) || form.images === 'upload';
+        if (oldHistory && useImage && entry.original && !entry.originalHash && !replacement) unverifiedHistory = true;
+        imagePlan[level._id][key] = {
+          path: useImage ? entry.original : null,
+          angle: (imageAngle - (entry.baseAngle || 0) + 360) % 360
+        };
+      }
+    }
+    history.version = 2;
+    if (unverifiedHistory) {
+      warning = (warning || '') + '<p><strong>Older image history has no file fingerprints.</strong> The macro cannot verify whether those files changed since the earlier rotation. If you continue, their current contents will be fingerprinted for future rotations. Cancel and start from the original scene if you are unsure.</p>';
+    }
     const w = src.width, h = src.height, size = src.grid.size;
     if (!(w > 0 && h > 0 && size > 0)) fail("Invalid scene dimensions or grid size.");
     if (gridType === CONST.GRID_TYPES.SQUARE && (Math.abs(w / size - Math.round(w / size)) > 1e-8 || Math.abs(h / size - Math.round(h / size)) > 1e-8)) fail("For a square grid, both scene dimensions must be whole multiples of the grid size so the grid stays aligned.");
@@ -171,11 +206,12 @@
     }
 
     const fingerprint = JSON.stringify([src, rootScene?.toObject() ?? null]);
-    return {scene, src, data, old, dest, point, history, imageAngle, imageKeys, warning, requestedLabel, fingerprint, rootScene};
+    return {scene, src, data, old, dest, point, history, imageAngle, imageKeys, imagePlan, warning, requestedLabel, fingerprint, rootScene};
   }
 
   // Preview uses the prepared copy, never the live canvas or database writes.
   const imageCache = new Map();
+  const tintedImageCache = new WeakMap();
   function previewImage(path) {
     if (!path) return Promise.resolve(null);
     if (imageCache.has(path)) return imageCache.get(path);
@@ -187,6 +223,10 @@
       img.src = path;
     });
     imageCache.set(path, result);
+    // Failed requests can be retried after the next preview refresh.
+    result.then(image => {
+      if (!image && imageCache.get(path) === result) imageCache.delete(path);
+    });
     return result;
   }
   function previewMatchesLevel(item, level) {
@@ -200,11 +240,36 @@
         (item.elevation < level.elevation.bottom || item.elevation >= level.elevation.top)) return false;
     return true;
   }
+  function previewTintedImage(image, tint) {
+    if (tint == null || tint === '' || tint === '#ffffff' || tint === 0xffffff) return image;
+    const color = typeof tint === 'number' ? `#${tint.toString(16).padStart(6,'0')}` : String(tint);
+    if (!/^#[0-9a-f]{6}$/i.test(color)) return image;
+    let cached = tintedImageCache.get(image);
+    if (!cached) { cached = new Map(); tintedImageCache.set(image, cached); }
+    if (cached.has(color)) return cached.get(color);
+    // Preview tinting uses compositing only, so cross-origin images need not be read back.
+    const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+    if (!width || !height) return image;
+    const factor = Math.min(1, 1024 / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * factor));
+    canvas.height = Math.max(1, Math.round(height * factor));
+    const context = canvas.getContext('2d');
+    if (!context) return image;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.globalCompositeOperation = 'multiply';
+    context.fillStyle = color;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.globalCompositeOperation = 'destination-in';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    cached.set(color, canvas);
+    return canvas;
+  }
   async function drawPreview(model, form, levelId, target, isCurrent) {
-    const {data, scene, history, imageAngle, dest, point} = model;
+    const {data, scene, imagePlan, dest, point} = model;
     const level = (data.levels || []).find(l => l._id === levelId) || (data.levels || [])[0];
-    const levelAssets = history.assets[level?._id] || {};
-    const levelPath = key => form.images === 'remove' ? null : levelAssets[key]?.original;
+    const levelAssets = imagePlan[level?._id] || {};
+    const levelPath = key => levelAssets[key]?.path;
     const candidates = [levelPath('background'), levelPath('foreground'), levelPath('fog'),
       ...(data.tiles || []).map(t => t.texture?.src), ...(data.tokens || []).map(t => t.texture?.src)].filter(Boolean);
     const unique = [...new Set(candidates)];
@@ -232,19 +297,20 @@
     ctx.fillRect(0, 0, dw, dh);
     ctx.fillStyle = level?.background?.color != null ? `#${Number(level.background.color).toString(16).padStart(6,'0')}` : (data.backgroundColor || '#999999');
     ctx.fillRect(dest.sceneX,dest.sceneY,data.width,data.height);
-    const drawLevelImage = (path, alpha = 1) => {
-      const img = images.get(path);
+    const drawLevelImage = (key, alpha = 1) => {
+      const asset = levelAssets[key];
+      const img = images.get(asset?.path);
       if (!img) return;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(dest.sceneX + data.width / 2, dest.sceneY + data.height / 2);
-      ctx.rotate(imageAngle * Math.PI / 180);
-      const rw = imageAngle % 180 ? data.height : data.width;
-      const rh = imageAngle % 180 ? data.width : data.height;
+      ctx.rotate(asset.angle * Math.PI / 180);
+      const rw = asset.angle % 180 ? data.height : data.width;
+      const rh = asset.angle % 180 ? data.width : data.height;
       ctx.drawImage(img, -rw / 2, -rh / 2, rw, rh);
       ctx.restore();
     };
-    drawLevelImage(levelPath('background'));
+    drawLevelImage('background');
     const grid = data.grid?.size || 100;
     if (data.grid?.type === CONST.GRID_TYPES.SQUARE && dw/grid + dh/grid < 500) {
       ctx.save();
@@ -272,14 +338,18 @@
       const w = tile.width || 0, h = tile.height || 0;
       const ax = tile.anchorX ?? 0.5, ay = tile.anchorY ?? 0.5;
       ctx.globalAlpha = (tile.alpha ?? 1) * (tile.hidden ? 0.5 : 1);
-      if (img) ctx.drawImage(img, -w * ax, -h * ay, w, h);
+      if (img) {
+        ctx.translate(w * (0.5 - ax), h * (0.5 - ay));
+        ctx.scale(tile.texture?.scaleX ?? 1, tile.texture?.scaleY ?? 1);
+        ctx.drawImage(previewTintedImage(img, tile.texture?.tint), -w / 2, -h / 2, w, h);
+      }
       else {
         ctx.fillStyle = '#8b6b42';
         ctx.fillRect(-w * ax, -h * ay, w, h);
       }
       ctx.restore();
     }
-    drawLevelImage(levelPath('foreground'));
+    drawLevelImage('foreground');
     for (const drawing of data.drawings || []) {
       if (!inLevel(drawing)) continue;
       const w = drawing.shape?.width || 0, h = drawing.shape?.height || 0;
@@ -375,7 +445,12 @@
       ctx.translate(token.x + w / 2, token.y + h / 2);
       ctx.globalAlpha = (token.alpha ?? 1) * (token.hidden ? 0.5 : 1);
       ctx.rotate((token.lockRotation ? 0 : (token.rotation || 0)) * Math.PI / 180);
-      if (img) ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      if (img) {
+        ctx.save();
+        ctx.scale(token.texture?.scaleX ?? 1, token.texture?.scaleY ?? 1);
+        ctx.drawImage(previewTintedImage(img, token.texture?.tint), -w / 2, -h / 2, w, h);
+        ctx.restore();
+      }
       else {
         ctx.fillStyle = '#80bcff';
         ctx.beginPath();
@@ -387,7 +462,7 @@
       ctx.strokeRect(-w / 2, -h / 2, w, h);
       ctx.restore();
     }
-    drawLevelImage(levelPath('fog'), 0.3);
+    drawLevelImage('fog', 0.3);
     ctx.strokeStyle = '#dddddd';
     ctx.lineWidth = 2 / scale;
     ctx.strokeRect(dest.sceneX, dest.sceneY, data.width, data.height);
@@ -399,21 +474,43 @@
   }
 
   async function createRotatedScene(form, model) {
-    const {data, history, imageAngle, imageKeys} = model;
+    const {data, history, imageAngle, imageKeys, imagePlan} = model;
     // Images are encoded and uploaded before scene creation. Uploaded files are
     // tracked so the error handler can report any left behind by a later failure.
     // Output filenames are content-addressed, allowing identical WebPs to be reused.
     const folder = String(form.folder || '').trim().replace(/^\/+|\/+$/g,'');
-    if (form.images === 'upload' && (!folder || folder.split('/').some(s => !s || s === '.' || s === '..' || !/^[\w .-]+$/.test(s)))) fail("Choose a valid relative Data folder, such as scene-rotations.");
+    const needsUpload = Object.values(imagePlan).some(level => imageKeys.some(key => level[key]?.path && level[key].angle !== 0));
+    if (needsUpload && (!folder || folder.split('/').some(s => !s || s === '.' || s === '..' || !/^[\w .-]+$/.test(s)))) fail("Choose a valid relative Data folder, such as scene-rotations.");
     let existing = null;
     const cache = new Map();
-    async function rotatedImage(path) {
-      if (cache.has(path)) return cache.get(path);
-      if (!/\.(png|jpe?g|webp)(?:[?#].*)?$/i.test(path)) fail(`Unsupported image '${path}'. Use a static PNG, JPEG, or WebP, or assign images manually.`);
-      const response = await fetch(path);
+    const sources = new Map();
+    const sha256 = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2,'0')).join('');
+    async function loadSource(path) {
+      if (sources.has(path)) return sources.get(path);
+      const response = await fetch(path, {cache:'no-store'});
       if (!response.ok) fail(`Could not read image '${path}' (HTTP ${response.status}).`);
-      const sourceBlob = await response.blob();
-      const bytes = new Uint8Array(await sourceBlob.arrayBuffer());
+      const blob = await response.blob();
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const result = {blob, bytes, hash: await sha256(bytes)};
+      sources.set(path, result);
+      return result;
+    }
+    // Verify every source before uploading anything or creating a scene.
+    for (const level of data.levels || []) {
+      for (const key of imageKeys) {
+        const plan = imagePlan[level._id][key];
+        if (!plan.path) continue;
+        const entry = history.assets[level._id][key];
+        const source = await loadSource(plan.path);
+        if (entry.originalHash && entry.originalHash !== source.hash) fail(`The original ${key} image on level '${level.name}' was replaced or changed at the same path. Start again from the original scene or select replacement art.`);
+        entry.originalHash = source.hash;
+      }
+    }
+    async function rotatedImage(path, angle) {
+      const cacheKey = JSON.stringify([path, angle]);
+      if (cache.has(cacheKey)) return cache.get(cacheKey);
+      if (!/\.(png|jpe?g|webp)(?:[?#].*)?$/i.test(path)) fail(`Unsupported image '${path}'. Use a static PNG, JPEG, or WebP, or assign images manually.`);
+      const {blob: sourceBlob, bytes} = await loadSource(path);
       const textAt = (i, n) => String.fromCharCode(...bytes.subarray(i, i+n));
       // Refuse animation rather than silently saving only its first frame.
       if (textAt(0,4) === 'RIFF' && textAt(8,4) === 'WEBP') {
@@ -432,39 +529,44 @@
       }
       const bitmap = await createImageBitmap(sourceBlob);
       const c = document.createElement('canvas');
-      c.width = imageAngle === 180 ? bitmap.width : bitmap.height;
-      c.height = imageAngle === 180 ? bitmap.height : bitmap.width;
+      c.width = angle === 180 ? bitmap.width : bitmap.height;
+      c.height = angle === 180 ? bitmap.height : bitmap.width;
       const ctx = c.getContext('2d');
       if (!ctx || c.width === 0 || c.height === 0) fail(`Cannot rotate image '${path}'; it may exceed browser canvas limits.`);
       ctx.translate(c.width / 2, c.height / 2);
-      ctx.rotate(imageAngle * Math.PI / 180);
+      ctx.rotate(angle * Math.PI / 180);
       ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
       bitmap.close();
       const blob = await new Promise(resolve => c.toBlob(resolve,'image/webp',0.9));
       if (!blob || blob.type !== 'image/webp') fail(`Could not encode '${path}' as WebP; check browser support and canvas size limits.`);
-      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2,'0')).join('');
+      const hash = await sha256(await blob.arrayBuffer());
       const name = `scene-rotation-${hash}.webp`;
       if (!existing) {
         try { existing = await FilePicker.browse('data', folder); }
         catch (e) { fail(`Cannot browse Data folder '${folder}'. Create it first and make sure you can upload files. ${e.message || e}`); }
       }
       let result = (existing.files || []).find(f => decodeURIComponent(f.split('/').pop().split('?')[0]) === name);
-      if (!result) {
+      if (result) {
+        const previous = await fetch(result, {cache:'no-store'});
+        if (!previous.ok || await sha256(await previous.arrayBuffer()) !== hash) {
+          fail(`Existing output '${result}' does not match its filename. Choose a different folder or restore the correct file.`);
+        }
+      } else {
         const response = await FilePicker.upload('data',folder,new File([blob],name,{type:'image/webp'}),{}, {notify:false});
         result = response.path;
         if (!result) fail(`Upload did not return a path for ${name}.`);
         uploaded.push(result);
         existing.files.push(result);
       }
-      cache.set(path, result);
+      cache.set(cacheKey, result);
       return result;
     }
     for (const level of data.levels || []) {
       for (const key of imageKeys) {
         const texture = level[key];
         const entry = history.assets[level._id][key];
-        const original = entry.original;
-        const output = form.images === 'remove' || !original ? null : imageAngle === 0 ? original : await rotatedImage(original);
+        const plan = imagePlan[level._id][key];
+        const output = !plan.path ? null : plan.angle === 0 ? plan.path : await rotatedImage(plan.path, plan.angle);
         if (texture) texture.src = output;
         entry.output = output;
       }
@@ -479,9 +581,12 @@
   }
 
   const select = (name, label) => `<div class="form-group"><label for="scene-rotate-${name}">${label}</label><div class="form-fields"><select id="scene-rotate-${name}" name="${name}"><option value="rotate">Rotate</option><option value="clear">Clear from copy</option></select></div></div>`;
-  const keys = ['sceneSource','sceneId','angle','invert','images','folder','lights','tokens','walls','regions','notes','sounds','tiles','drawings','previewLevel'];
+  const keys = ['sceneSource','sceneId','angle','invert','images','folder','replaceArt','lights','tokens','walls','regions','notes','sounds','tiles','drawings','previewLevel'];
   const booleanValue = v => v === true || v === 'true' || v === 'on' || v === 1;
-  const signature = f => JSON.stringify(keys.map(k => k === 'invert' ? booleanValue(f[k]) : String(f[k] ?? '')));
+  const signature = f => JSON.stringify([
+    keys.map(k => ['invert','replaceArt'].includes(k) ? booleanValue(f[k]) : String(f[k] ?? '')),
+    Object.keys(f).filter(k => k.startsWith('art_')).sort().map(k => [k,String(f[k] ?? '')])
+  ]);
   let defaults = {}, form, model, rendered = false, lastPreview = null;
   const uploaded = [];
   try {
@@ -489,10 +594,11 @@
       let generation = 0, timer = null, closed = false, levelSceneId = null;
       rendered = false; lastPreview = null;
       form = await DialogV2.input({
-        window: {title:'Rotate scene'}, position:{width:1100}, modal:true, rejectClose:false,
+        window: {title:'Rotate scene'}, position:{width:1100}, modal:false, rejectClose:false,
         content: `<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-height:78vh;overflow:auto">
           <section style="flex:1 1 300px;min-width:260px">
           <p>Creates an inactive copy. Choose a scene, angle, and direction.</p>
+          <details open><summary>Scene and rotation</summary>
           <div class="form-group"><label for="scene-rotate-source">Scene source</label><div class="form-fields"><select id="scene-rotate-source" name="sceneSource"><option value="viewed">Currently viewed scene</option><option value="select">Choose from scene list</option></select></div></div>
           <div class="form-group"><label for="scene-rotate-scene">Scene from list</label><div class="form-fields"><select id="scene-rotate-scene" name="sceneId" aria-describedby="scene-rotate-scene-help">${sceneOptions}</select></div></div>
           <p id="scene-rotate-scene-help" class="notes">The list is used only when “Choose from scene list” is selected. Entries show their ID and recorded rotation. Copies use the original name and total rotation, with a number if needed.</p>
@@ -500,14 +606,21 @@
           <div class="form-group"><label for="scene-rotate-angle">Rotation</label><div class="form-fields"><select id="scene-rotate-angle" name="angle" aria-describedby="scene-rotate-angle-help"><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div></div>
           <p id="scene-rotate-angle-help" class="notes">180° has the same result in either direction.</p>
           <div class="form-group"><label for="scene-rotate-invert">Invert rotation direction</label><div class="form-fields"><input id="scene-rotate-invert" name="invert" type="checkbox"><input name="directionDisplay" type="text" value="⟳ Clockwise" aria-label="Rotation direction" readonly></div></div>
+          </details>
+          <details open><summary>Images and replacement art</summary>
           <div class="form-group"><label for="scene-rotate-images">Level images</label><div class="form-fields"><select id="scene-rotate-images" name="images"><option value="upload">Rotate and upload lossy WebP copies</option><option value="remove">Remove; I will assign rotated images manually</option></select></div></div>
           <div class="form-group"><label for="scene-rotate-folder">Upload folder (Foundry Data)</label><div class="form-fields"><input id="scene-rotate-folder" name="folder" value="scene-rotations" aria-describedby="scene-rotate-folder-help"></div></div>
           <p id="scene-rotate-folder-help" class="notes">Enter the relative path of an existing, writable folder in Foundry Data, such as <code>scene-rotations</code>. Create the folder in Foundry's file browser first. This is only needed when uploading images.</p>
+          <div class="form-group"><label for="scene-rotate-replace">Use replacement art</label><div class="form-fields"><input id="scene-rotate-replace" name="replaceArt" type="checkbox"></div></div>
+          <div data-art-fields hidden></div>
+          </details>
+          <details open><summary>Scene contents</summary>
           ${select('lights','Ambient lights')}${select('tokens','Tokens')}${select('walls','Walls')}${select('regions','Regions')}
           ${select('notes','Notes')}${select('sounds','Ambient sounds')}${select('tiles','Tiles')}${select('drawings','Drawings')}
+          </details>
           </section>
           <section style="flex:2 1 480px;min-width:300px;max-width:100%">
-            <h3>Live preview</h3>
+            <details open><summary><strong>Live preview</strong></summary>
             <div class="form-group"><label for="scene-rotate-level">Preview level</label><div class="form-fields"><select id="scene-rotate-level" name="previewLevel" aria-describedby="scene-rotate-level-help"></select></div></div>
             <p id="scene-rotate-level-help" class="notes">This changes the preview only. The new scene includes and rotates every level. Tokens keep their assigned level, which may differ from their elevation.</p>
             <div role="group" aria-label="Preview zoom controls" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
@@ -517,6 +630,7 @@
             <div data-rotation-preview role="region" tabindex="0" aria-label="Scene preview; drag or use arrow keys to pan, plus and minus to zoom" style="width:100%;overflow:hidden;touch-action:none;cursor:grab;background:#20242a;border:1px solid #888"></div>
             <p data-preview-status role="status" aria-live="polite">Preparing preview…</p>
             <p>Approximate GM view: walls are yellow, regions green; L = light, S = sound, N = note. Lighting, vision, fog masks, drawing shapes, hidden items and module effects may differ from the created scene.</p>
+            </details>
           </section></div>`,
         render: (_event, dialog) => {
           rendered = true;
@@ -531,6 +645,8 @@
           }
           const invert = field('invert'), direction = field('directionDisplay'), angles = field('angle');
           const levelField = field('previewLevel'), status = element.querySelector('[data-preview-status]');
+          const artFields = element.querySelector('[data-art-fields]');
+          const artByScene = new Map();
           const box = element.querySelector('[data-rotation-preview]');
           const previewCanvas = document.createElement('canvas');
           previewCanvas.width = 1100;
@@ -615,10 +731,21 @@
             event.preventDefault();
             event.stopPropagation();
           });
-          const read = () => Object.fromEntries(keys.map(key => {
+          const readArt = () => Object.fromEntries([...artFields.querySelectorAll('[name^="art_"]')].map(el => [el.name, el.value]));
+          const read = () => ({...Object.fromEntries(keys.map(key => {
             const el = field(key);
             return [key, el?.type === 'checkbox' ? el.checked : (el?.value ?? '')];
-          }));
+          })), ...readArt()});
+          const buildArtFields = (levels, values) => {
+            artFields.innerHTML = `<p class="notes">Blank fields keep the selected image option. Replacement art applies only to its named level; it also works when other image paths are removed.</p>` + levels.map(level => {
+              const id = escapeHTML(level._id), label = escapeHTML(level.name || 'Level');
+              return `<details open><summary>${label}</summary>${['background','foreground'].map(key => {
+                const name = `art_${id}_${key}`;
+                return `<div class="form-group"><label for="${name}">${key === 'background' ? 'Background' : 'Foreground'} replacement</label><div class="form-fields"><input id="${name}" name="${name}" type="text" placeholder="Keep existing option"><button type="button" data-art-pick="${name}" aria-label="Browse ${label} ${key} image"><i class="fas fa-file-import"></i> Browse</button></div></div><div class="form-group"><label for="${name}_orientation">Replacement orientation</label><div class="form-fields"><select id="${name}_orientation" name="${name}_orientation" aria-label="${label} ${key} replacement orientation"><option value="rotate">Rotate with selected scene</option><option value="ready">Already in final orientation</option></select></div></div>`;
+              }).join('')}</details>`;
+            }).join('');
+            for (const el of artFields.querySelectorAll('[name^="art_"]')) if (values[el.name] != null) el.value = values[el.name];
+          };
           const refreshDirection = () => {
             direction.value = angles.value==='180' ? '180° — same either direction' : (invert.checked ? '⟲ Counterclockwise' : '⟳ Clockwise');
             for (const option of angles.options) option.textContent = `${invert.checked ? '-' : ''}${option.value}°`;
@@ -637,9 +764,11 @@
             const current = () => !closed && id === generation;
             try {
               let values = read();
-              const prepared = await prepareRotation(values);
+              let prepared = await prepareRotation(values);
               if (!current()) return;
               if (levelSceneId !== prepared.scene.id) {
+                if (levelSceneId) artByScene.set(levelSceneId, readArt());
+                const savedArt = artByScene.get(prepared.scene.id) || (levelSceneId === null ? defaults : {});
                 levelSceneId = prepared.scene.id;
                 const previous = defaults.previewLevel || levelField.value;
                 levelField.replaceChildren();
@@ -651,7 +780,10 @@
                 }
                 if ([...levelField.options].some(o => o.value === previous)) levelField.value=previous;
                 else if ([...levelField.options].some(o => o.value === prepared.data.initialLevel)) levelField.value=prepared.data.initialLevel;
+                buildArtFields(prepared.data.levels || [], savedArt);
                 values=read();
+                prepared = await prepareRotation(values);
+                if (!current()) return;
               }
               status.textContent = 'Loading preview images…';
               const drawn = await drawPreview(prepared, values, values.previewLevel, previewCanvas, current);
@@ -662,9 +794,9 @@
                 return;
               }
               lastPreview = {signature: signature(values), fingerprint: prepared.fingerprint};
-              const note = values.images === 'remove' ? ' Images will be removed; assign rotated images later.' : '';
+              const note = values.images === 'remove' ? ' Images without replacements will be removed; assign them later.' : '';
               const missing = drawn.missing.length ? ` ${drawn.missing.length} image(s) could not be displayed; placeholders are shown.` : '';
-              const historyNote = prepared.warning ? ` Original-image total: ${prepared.imageAngle}° clockwise.` : '';
+              const historyNote = prepared.warning ? ` Scene total: ${prepared.imageAngle}° clockwise.` : '';
               status.textContent = `${drawn.levelName} • ${drawn.width} × ${drawn.height}px.${historyNote}${note}${missing}`;
             } catch (err) {
               if (current()) {
@@ -676,6 +808,7 @@
           const schedule = () => {
             refreshDirection();
             refreshSource();
+            artFields.hidden = !field('replaceArt').checked;
             lastPreview = null;
             status.textContent = 'Updating preview…';
             const id = ++generation;
@@ -684,7 +817,15 @@
           };
           controls.addEventListener('change',schedule);
           // Text field changes (such as the upload folder) also invalidate the preview snapshot.
-          controls.addEventListener('input', event => { if(event.target?.name === 'folder') schedule(); });
+          controls.addEventListener('input', event => { if(event.target?.name === 'folder' || event.target?.name?.startsWith('art_')) schedule(); });
+          artFields.addEventListener('click', event => {
+            const button = event.target.closest('[data-art-pick]');
+            if (!button) return;
+            const input = field(button.dataset.artPick);
+            const Picker = FilePicker.implementation || FilePicker;
+            const picker = new Picker({type:'image', current:input.value, callback:path => {input.value=path;schedule();}});
+            void dialog.renderChild(picker, {force:true});
+          });
           refreshDirection();
           schedule();
         },

@@ -14,12 +14,13 @@ In Foundry's **Macros** directory, create and save a macro. Right-click it, choo
 
 1. Under **Scene source**, use the currently viewed scene or choose a scene from the list. The second dropdown is ignored in viewed-scene mode. Its entries include scene IDs and recorded total rotations to distinguish similar names.
 2. Choose **90°**, **180°**, or **270°**. Check **Invert rotation direction** for the corresponding counterclockwise angle. The two directions of 180° produce the same orientation.
-3. Choose an image option:
+3. Open **Images and replacement art** and choose an image option:
    - **Rotate and upload lossy WebP copies** converts each supported level background, foreground, and fog overlay from its original image. Enter the relative path of an existing writable Data folder, such as `scene-rotations`.
    - **Remove; I will assign rotated images manually** clears those image paths in the new scene. Assign appropriately rotated images afterward.
-4. For each listed category, choose **Rotate** or **Clear from copy**. Clearing applies only to the new scene. The ambient-light setting does not clear light emitted by a retained token.
-5. Inspect the **Live preview**. Use the wheel or +/− buttons to zoom, drag to pan, and select **Reset view** to fit the scene again. When the preview has keyboard focus, the arrow keys pan, +/− zoom, and 0 resets. **Preview level** affects only the preview; creation includes all levels.
-6. Choose **Create rotated copy**. If the selected scene is already tracked as rotated, review the warning and confirm the additive angle. Find the inactive copy in the Scenes directory and check it before activating it.
+4. Optionally enable **Use replacement art**. For each level, browse for or enter a background and/or foreground image. For each supplied image, choose **Rotate with selected scene** if it matches the selected scene's present orientation, or **Already in final orientation** if it is ready for the resulting scene. Blank fields follow the image option in step 3, including removal. Replacement images are applied even when the other images are removed. Choose art that fits the resulting scene dimensions; the macro does not infer its intended alignment.
+5. Under **Scene contents**, choose **Rotate** or **Clear from copy** for each category. Clearing applies only to the new scene. The ambient-light setting does not clear light emitted by a retained token.
+6. Inspect the **Live preview**. Use the wheel or +/− buttons to zoom, drag to pan, and select **Reset view** to fit the scene again. When the preview has keyboard focus, the arrow keys pan, +/− zoom, and 0 resets. **Preview level** affects only the preview; creation includes all levels. Sections can be collapsed without discarding their settings.
+7. Choose **Create rotated copy**. If the selected scene is already tracked as rotated, review the warning and confirm the additive angle. Find the inactive copy in the Scenes directory and check it before activating it.
 
 The new scene name uses the original scene's name and cumulative angle; a number is added if that name already exists. Rotation-locked tokens may retain their image facing even though their direction data changes.
 
@@ -27,7 +28,7 @@ The new scene name uses the original scene's name and cumulative angle; a number
 
 | Scene content | Behavior |
 | --- | --- |
-| Level backgrounds, foregrounds, fog overlays | Rotate from original static images and upload lossy WebP, or clear image paths for manual assignment. |
+| Level backgrounds, foregrounds, fog overlays | Rotate from original static images and upload lossy WebP, or clear image paths for manual assignment. Backgrounds and foregrounds can also be replaced per level. |
 | Tokens, ambient lights, walls, regions | Rotate or clear each category independently, subject to the restrictions below. |
 | Tiles, drawings, journal notes, ambient sounds | Rotate or clear each category independently. |
 | Initial camera position | Rotate it when both coordinates are set. |
@@ -39,15 +40,15 @@ Existing embedded IDs are retained to preserve ordinary level associations and a
 
 1. **Prepare.** The macro validates the selected scene and makes a detached data copy. It calculates the new scene dimensions and asks Foundry for the destination padding. Coordinates are translated into the image rectangle, rotated, and translated back into the padded scene coordinates. Token and drawing centers, wall endpoints, and region shape APIs are handled separately.
 2. **Preview.** The preview draws the prepared geometry on a separate canvas. It does not create a scene, upload an image, or change the viewed scene. A generation counter prevents a slow, outdated render from replacing a newer one. The macro rechecks the selected scene and tracked original before creation and asks for another review if the displayed preview is stale.
-3. **Images and creation.** After submission and any additive-angle confirmation, the macro reads each original image, rotates it in a browser canvas, and encodes it as lossy WebP at quality 90. The output filename includes a SHA-256 hash of the encoded file; an existing file with that name in the selected folder is reused. It then creates the inactive scene copy.
+3. **Images and creation.** After submission and any additive-angle confirmation, the macro reads and hashes each required source image. It rotates images in a browser canvas and encodes them as lossy WebP at quality 90 when needed. The output filename includes a SHA-256 hash of the encoded file; an existing file is reused only after its bytes are verified against that hash. It then creates the inactive scene copy. Reading and hashing large images adds time and requires the browser to access those files.
 
-Each rotated copy stores the original scene ID, original image paths, output paths, and accumulated angle in a world flag. For example, 90° followed by 90° produces a total of 180°: the current scene's objects move another 90°, while the image is regenerated at 180° from the original. A total of 0° reuses the original image paths directly. This avoids repeatedly recompressing rotated WebP copies.
+Each rotated copy stores the original scene ID, source and output image paths, source fingerprints, per-image orientation, and accumulated angle in a world flag. For example, 90° followed by 90° produces a total of 180°: the current scene's objects move another 90°, while the image is regenerated from its tracked original at the appropriate angle. Replacement art becomes the tracked original for that image, with the orientation you selected. If an image needs no rotation relative to its tracked original, its source path is reused directly. This avoids repeatedly recompressing rotated WebP copies.
 
-History checks compare scene data and image **paths**, not the contents of files at those paths. If an original file is replaced in place, the macro cannot detect the replacement and may use the new image with placeables arranged for the old one. Likewise, an existing output is reused by its hash-based filename without re-reading its contents. Avoid replacing source or generated files in place; after changing map art, start a fresh rotation from the updated original scene and verify the result.
+When a tracked source's bytes differ from its saved fingerprint, the macro stops before creating the copy. It also stops if a candidate output file is unreadable or its bytes do not match its name's expected digest. Restore the files or start from an appropriate new source; do not overwrite the conflicting generated file. Older copies may lack fingerprints: the warning explains that their past contents cannot be verified, and continuing establishes a baseline from the files as they exist now. Changes made after the check cannot be excluded without server-side locking.
 
 ## Preview limits
 
-The preview is an **approximate GM view**, not Foundry's complete renderer. Walls are yellow, regions green, and markers identify lights (L), sounds (S), and notes (N). It does not fully reproduce lighting, vision, occlusion, fog masks, hidden-item appearance, drawing shapes, or module effects. Token and tile images are simplified; texture mirroring, scaling, tint, and other display settings may look different from the actual scene. The preview may display placeholders when assets cannot load. An image load failure is cached until the dialog is reopened; reopen it after fixing the path or connection.
+The preview is an **approximate GM view**, not Foundry's complete renderer. Walls are yellow, regions green, and markers identify lights (L), sounds (S), and notes (N). It does not fully reproduce lighting, vision, occlusion, fog masks, hidden-item appearance, drawing shapes, or module effects. Token and tile texture scale, mirroring and tint are approximated, but other appearance settings may differ. The preview may display placeholders when assets cannot load; after fixing the path or connection, change a control to retry.
 
 An explicitly assigned token level takes precedence over its elevation in the preview. A token can remain assigned to one level even if its elevation falls outside that level's range.
 
@@ -63,7 +64,7 @@ An explicitly assigned token level takes precedence over its elevation in the pr
 
 ## Troubleshooting and testing
 
-If the preview reports an unsupported scene, fix the indicated setting or choose a supported clear option. If image upload fails, verify that the Data folder already exists and that the GM has browse and upload permissions. If the browser cannot read an image, check its URL, cross-origin access, and format. Close and reopen the dialog to retry a failed preview image.
+If the preview reports an unsupported scene, fix the indicated setting or choose a supported clear option. If image upload fails, verify that the Data folder already exists and that the GM has browse and upload permissions. If the browser cannot read an image, check its URL, cross-origin access, and format, then change a control to retry the preview.
 
 If a later upload or scene creation fails after an image was uploaded, the macro reports that uploaded files remain and logs their paths in the browser console. It does not remove those files automatically. The original scene remains unchanged.
 
