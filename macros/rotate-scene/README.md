@@ -48,7 +48,7 @@ When a tracked source's bytes differ from its saved fingerprint, the macro stops
 
 ## Preview limits
 
-The preview is an **approximate GM view**, not Foundry's complete renderer. Walls are yellow, regions green, and markers identify lights (L), sounds (S), and notes (N). It does not fully reproduce lighting, vision, occlusion, fog masks, hidden-item appearance, drawing shapes, or module effects. Token and tile texture scale, mirroring and tint are approximated, but other appearance settings may differ. The preview may display placeholders when assets cannot load; after fixing the path or connection, change a control to retry.
+The preview is an **approximate GM view**, not Foundry's complete renderer. Its color-matched legend identifies walls, doors, regions, lights (L), sounds (S), and notes (N). It does not fully reproduce lighting, vision, occlusion, fog masks, hidden-item appearance, drawing shapes, or module effects. Token and tile texture scale, mirroring and tint are approximated, but other appearance settings may differ. The preview may display placeholders when assets cannot load; after fixing the path or connection, change a control to retry.
 
 An explicitly assigned token level takes precedence over its elevation in the preview. A token can remain assigned to one level even if its elevation falls outside that level's range.
 

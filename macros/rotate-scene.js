@@ -580,6 +580,36 @@
     ui.notifications.info(`Created '${copy.name}'. Review it before activating.`);
   }
 
+  // Dialog content is sanitized by Foundry, so attach scoped CSS after rendering.
+  const dialogStyles = `
+          .scene-rotate-ui {display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-height:76vh;overflow:auto;padding:2px}
+          .scene-rotate-ui .rotate-settings {flex:1 1 320px;min-width:260px}
+          .scene-rotate-ui .rotate-preview {flex:1.5 1 440px;min-width:280px;max-width:100%}
+          .scene-rotate-ui .rotate-intro {margin:0 0 10px;line-height:1.4}
+          .scene-rotate-ui details {border:1px solid var(--color-border-light-tertiary, #777);border-radius:5px;margin:0 0 8px;overflow:hidden}
+          .scene-rotate-ui summary {cursor:pointer;font-weight:bold;padding:8px 10px;background:rgba(128,128,128,.13);list-style-position:inside}
+          .scene-rotate-ui details[open] > summary {border-bottom:1px solid var(--color-border-light-tertiary, #777);margin-bottom:8px}
+          .scene-rotate-ui details > :not(summary) {margin-left:10px;margin-right:10px}
+          .scene-rotate-ui details > :last-child:not(summary) {margin-bottom:10px}
+          .scene-rotate-ui .form-group {gap:8px;margin-top:6px;margin-bottom:6px}
+          .scene-rotate-ui .form-group > label {flex:0 0 38%;line-height:1.25;align-self:center}
+          .scene-rotate-ui .form-fields {min-width:0}
+          .scene-rotate-ui .notes {line-height:1.4;margin-top:5px;margin-bottom:8px}
+          .scene-rotate-ui .rotate-source-status {padding:6px 8px;border-left:3px solid var(--color-border-highlight, #d9a75b);background:rgba(128,128,128,.1);overflow-wrap:anywhere}
+          .scene-rotate-ui .rotate-toolbar {display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:8px}
+          .scene-rotate-ui .rotate-toolbar button {flex:0 0 auto;width:auto;min-width:32px;padding:0 8px}
+          .scene-rotate-ui .rotate-toolbar output {font-variant-numeric:tabular-nums;min-width:3em;text-align:center}
+          .scene-rotate-ui .rotate-canvas {overflow:hidden;touch-action:none;cursor:grab;background:#20242a;border:1px solid var(--color-border-light-tertiary, #777);border-radius:4px}
+          .scene-rotate-ui .rotate-canvas:focus-visible {outline:2px solid var(--color-border-highlight, #d9a75b);outline-offset:2px}
+          .scene-rotate-ui .rotate-status {font-weight:bold;line-height:1.35}
+          .scene-rotate-ui .rotate-legend {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:8px;margin-bottom:8px}
+          .scene-rotate-ui .rotate-legend-item {display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+          .scene-rotate-ui .rotate-swatch {display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #252525;color:#181818;font:bold 11px sans-serif;flex:none}
+          .scene-rotate-ui .rotate-swatch.line {width:19px;height:4px;border:0;border-radius:2px}
+          .scene-rotate-ui .rotate-swatch.region {background:rgba(50,220,160,.25);border:2px solid #5affbd;border-radius:3px}
+          .scene-rotate-ui .rotate-art-level {margin:8px 0}
+          .scene-rotate-ui .rotate-art-level summary {font-size:.95em}
+  `;
   const select = (name, label) => `<div class="form-group"><label for="scene-rotate-${name}">${label}</label><div class="form-fields"><select id="scene-rotate-${name}" name="${name}"><option value="rotate">Rotate</option><option value="clear">Clear from copy</option></select></div></div>`;
   const keys = ['sceneSource','sceneId','angle','invert','images','folder','replaceArt','lights','tokens','walls','regions','notes','sounds','tiles','drawings','previewLevel'];
   const booleanValue = v => v === true || v === 'true' || v === 'on' || v === 1;
@@ -595,46 +625,57 @@
       rendered = false; lastPreview = null;
       form = await DialogV2.input({
         window: {title:'Rotate scene'}, position:{width:1100}, modal:false, rejectClose:false,
-        content: `<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-height:78vh;overflow:auto">
-          <section style="flex:1 1 300px;min-width:260px">
-          <p>Creates an inactive copy. Choose a scene, angle, and direction.</p>
-          <details open><summary>Scene and rotation</summary>
+        content: `<div class="scene-rotate-ui">
+          <section class="rotate-settings" aria-label="Rotation settings">
+          <p class="rotate-intro"><i class="fas fa-copy" aria-hidden="true"></i> Creates an inactive copy of the selected scene.</p>
+          <details open><summary><i class="fas fa-rotate" aria-hidden="true"></i> Scene and rotation</summary>
           <div class="form-group"><label for="scene-rotate-source">Scene source</label><div class="form-fields"><select id="scene-rotate-source" name="sceneSource"><option value="viewed">Currently viewed scene</option><option value="select">Choose from scene list</option></select></div></div>
           <div class="form-group"><label for="scene-rotate-scene">Scene from list</label><div class="form-fields"><select id="scene-rotate-scene" name="sceneId" aria-describedby="scene-rotate-scene-help">${sceneOptions}</select></div></div>
           <p id="scene-rotate-scene-help" class="notes">The list is used only when “Choose from scene list” is selected. Entries show their ID and recorded rotation. Copies use the original name and total rotation, with a number if needed.</p>
-          <p data-source-status class="notes" aria-live="polite"></p>
+          <p data-source-status class="notes rotate-source-status" aria-live="polite"></p>
           <div class="form-group"><label for="scene-rotate-angle">Rotation</label><div class="form-fields"><select id="scene-rotate-angle" name="angle" aria-describedby="scene-rotate-angle-help"><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div></div>
           <p id="scene-rotate-angle-help" class="notes">180° has the same result in either direction.</p>
           <div class="form-group"><label for="scene-rotate-invert">Invert rotation direction</label><div class="form-fields"><input id="scene-rotate-invert" name="invert" type="checkbox"><input name="directionDisplay" type="text" value="⟳ Clockwise" aria-label="Rotation direction" readonly></div></div>
           </details>
-          <details open><summary>Images and replacement art</summary>
+          <details open><summary><i class="fas fa-image" aria-hidden="true"></i> Images and replacement art</summary>
           <div class="form-group"><label for="scene-rotate-images">Level images</label><div class="form-fields"><select id="scene-rotate-images" name="images"><option value="upload">Rotate and upload lossy WebP copies</option><option value="remove">Remove; I will assign rotated images manually</option></select></div></div>
           <div class="form-group"><label for="scene-rotate-folder">Upload folder (Foundry Data)</label><div class="form-fields"><input id="scene-rotate-folder" name="folder" value="scene-rotations" aria-describedby="scene-rotate-folder-help"></div></div>
           <p id="scene-rotate-folder-help" class="notes">Enter the relative path of an existing, writable folder in Foundry Data, such as <code>scene-rotations</code>. Create the folder in Foundry's file browser first. This is only needed when uploading images.</p>
           <div class="form-group"><label for="scene-rotate-replace">Use replacement art</label><div class="form-fields"><input id="scene-rotate-replace" name="replaceArt" type="checkbox"></div></div>
           <div data-art-fields hidden></div>
           </details>
-          <details open><summary>Scene contents</summary>
+          <details open><summary><i class="fas fa-layer-group" aria-hidden="true"></i> Scene contents</summary>
           ${select('lights','Ambient lights')}${select('tokens','Tokens')}${select('walls','Walls')}${select('regions','Regions')}
           ${select('notes','Notes')}${select('sounds','Ambient sounds')}${select('tiles','Tiles')}${select('drawings','Drawings')}
           </details>
           </section>
-          <section style="flex:2 1 480px;min-width:300px;max-width:100%">
-            <details open><summary><strong>Live preview</strong></summary>
+          <section class="rotate-preview" aria-label="Preview settings">
+            <details open><summary><i class="fas fa-eye" aria-hidden="true"></i> Live preview</summary>
             <div class="form-group"><label for="scene-rotate-level">Preview level</label><div class="form-fields"><select id="scene-rotate-level" name="previewLevel" aria-describedby="scene-rotate-level-help"></select></div></div>
             <p id="scene-rotate-level-help" class="notes">This changes the preview only. The new scene includes and rotates every level. Tokens keep their assigned level, which may differ from their elevation.</p>
-            <div role="group" aria-label="Preview zoom controls" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+            <div role="group" aria-label="Preview zoom controls" class="rotate-toolbar">
               <button type="button" data-zoom-out aria-label="Zoom out">−</button><button type="button" data-zoom-in aria-label="Zoom in">+</button><button type="button" data-zoom-reset>Reset view</button><output data-zoom-status aria-live="polite">100%</output>
             </div>
             <p class="notes">Drag to pan; use the mouse wheel or zoom buttons. With the preview focused, use arrow keys to pan, +/− to zoom, and 0 to reset.</p>
-            <div data-rotation-preview role="region" tabindex="0" aria-label="Scene preview; drag or use arrow keys to pan, plus and minus to zoom" style="width:100%;overflow:hidden;touch-action:none;cursor:grab;background:#20242a;border:1px solid #888"></div>
-            <p data-preview-status role="status" aria-live="polite">Preparing preview…</p>
-            <p>Approximate GM view: walls are yellow, regions green; L = light, S = sound, N = note. Lighting, vision, fog masks, drawing shapes, hidden items and module effects may differ from the created scene.</p>
+            <div data-rotation-preview class="rotate-canvas" role="region" tabindex="0" aria-label="Scene preview; drag or use arrow keys to pan, plus and minus to zoom"></div>
+            <p data-preview-status class="rotate-status" role="status" aria-live="polite">Preparing preview…</p>
+            <div class="rotate-legend" role="group" aria-label="Preview legend">
+              <span class="rotate-legend-item"><span class="rotate-swatch line" style="background:#fff06a" aria-hidden="true"></span> Wall</span>
+              <span class="rotate-legend-item"><span class="rotate-swatch line" style="background:#e7b35a" aria-hidden="true"></span> Door</span>
+              <span class="rotate-legend-item"><span class="rotate-swatch region" aria-hidden="true"></span> Region</span>
+              <span class="rotate-legend-item"><span class="rotate-swatch" style="background:#ffe769" aria-hidden="true">L</span> Light</span>
+              <span class="rotate-legend-item"><span class="rotate-swatch" style="background:#75c8ff" aria-hidden="true">S</span> Sound</span>
+              <span class="rotate-legend-item"><span class="rotate-swatch" style="background:#ff96c7" aria-hidden="true">N</span> Note</span>
+            </div>
+            <p class="notes"><i class="fas fa-circle-info" aria-hidden="true"></i> Approximate GM view. Lighting, vision, fog masks, drawing shapes, hidden items and module effects may differ from the created scene.</p>
             </details>
           </section></div>`,
         render: (_event, dialog) => {
           rendered = true;
           const element = dialog.element;
+          const style = document.createElement('style');
+          style.textContent = dialogStyles;
+          element.append(style);
           const controls = element.querySelector('form') || element;
           const field = name => controls.querySelector(`[name="${name}"]`);
           for (const [name, value] of Object.entries(defaults)) {
@@ -739,7 +780,7 @@
           const buildArtFields = (levels, values) => {
             artFields.innerHTML = `<p class="notes">Blank fields keep the selected image option. Replacement art applies only to its named level; it also works when other image paths are removed.</p>` + levels.map(level => {
               const id = escapeHTML(level._id), label = escapeHTML(level.name || 'Level');
-              return `<details open><summary>${label}</summary>${['background','foreground'].map(key => {
+              return `<details class="rotate-art-level" open><summary>${label}</summary>${['background','foreground'].map(key => {
                 const name = `art_${id}_${key}`;
                 return `<div class="form-group"><label for="${name}">${key === 'background' ? 'Background' : 'Foreground'} replacement</label><div class="form-fields"><input id="${name}" name="${name}" type="text" placeholder="Keep existing option"><button type="button" data-art-pick="${name}" aria-label="Browse ${label} ${key} image"><i class="fas fa-file-import"></i> Browse</button></div></div><div class="form-group"><label for="${name}_orientation">Replacement orientation</label><div class="form-fields"><select id="${name}_orientation" name="${name}_orientation" aria-label="${label} ${key} replacement orientation"><option value="rotate">Rotate with selected scene</option><option value="ready">Already in final orientation</option></select></div></div>`;
               }).join('')}</details>`;
