@@ -18,7 +18,7 @@ The screenshots use a two-level test scene with colored quadrants so the change 
 
 ### 1. Select a scene and rotation
 
-![Rotate Scene dialog showing scene selection, image options, scene contents, and live preview of a rectangular test map](images/01-overview.jpg)
+![Rotate Scene dialog showing scene selection, image options, scene contents, and live preview of a rectangular test map](images/01-overview-corrected.jpg)
 
 Under **Scene source**, use the currently viewed scene or choose a scene from the list. The second dropdown is ignored in viewed-scene mode. Entries include scene IDs and recorded total rotations to distinguish similar names. Choose **90°**, **180°**, or **270°**; check **Invert rotation direction** for the counterclockwise equivalent. The two directions of 180° produce the same orientation.
 
@@ -31,7 +31,7 @@ Open **Images and replacement art** and choose an image option:
 
 ### 3. Optionally replace background or foreground art
 
-![Replacement art controls for the lower level, with an already-oriented background and a live scene preview](images/02-replacement-art.jpg)
+![Replacement art controls for the lower level, with an already-oriented background and a live scene preview](images/02-replacement-art-corrected.jpg)
 
 Enable **Use replacement art** to reveal separate background and foreground fields for each level. Enter a Foundry-accessible path or use **Browse**. For each supplied image, choose **Rotate with selected scene** if it matches the selected scene's present orientation, or **Already in final orientation** if it is ready for the resulting scene. In the example, only the lower-level background is replaced, and it is already oriented for the result.
 
@@ -39,7 +39,7 @@ Blank fields follow the image option in step 2, including removal. Replacement i
 
 ### 4. Choose contents and inspect the preview
 
-![Counterclockwise rotation selected, ambient lights set to clear from the copy, and preview zoomed to 125 percent](images/03-direction-contents.jpg)
+![Counterclockwise rotation selected, ambient lights set to clear from the copy, and preview zoomed to 125 percent](images/03-direction-contents-corrected.jpg)
 
 Under **Scene contents**, choose **Rotate** or **Clear from copy** for each category. In this example, ambient lights will be cleared from the new scene while the other listed contents rotate. Clearing affects only the copy; the ambient-light setting does not clear light emitted by a retained token.
 
@@ -49,7 +49,7 @@ The **Live preview** updates as settings change. Use the wheel or +/− buttons 
 
 Choose **Create rotated copy**. If the selected scene is already tracked as rotated, review the additive-angle warning before continuing. In this example, another 90° clockwise turn of a 90° copy produces a total of 180°.
 
-![Warning that a 90-degree rotated scene plus another 90-degree rotation totals 180 degrees, with a notice about older image history](images/04-additive-warning.jpg)
+![Warning that a 90-degree rotated scene plus another 90-degree rotation totals 180 degrees, with a notice about older image history](images/04-additive-warning-corrected.jpg)
 
 The additional fingerprint notice shown here appears when required image history lacks fingerprints. It cannot verify what those files contained during the earlier rotation. If you continue, their present contents become the baseline for later checks.
 
